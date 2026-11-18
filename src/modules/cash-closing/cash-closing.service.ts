@@ -22,6 +22,54 @@ function dayRangeVN(date: string) {
 
 const closingInclude = { closedBy: { select: { id: true, name: true } } } satisfies Prisma.CashClosingInclude;
 
+type ClosingRow = Prisma.CashClosingGetPayload<{ include: typeof closingInclude }>;
+type FeeSettings = { bookingShippingFee?: unknown; freeShipThreshold?: unknown } | null;
+
+/**
+ * Tiền thu SAU khi đã chốt két (từ giờ bấm chốt tới hết ngày VN). Sổ chốt lưu cứng số liệu
+ * lúc chốt, nên khách lấy đồ trả tiền mặt sau đó vẫn nằm trong két nhưng không vào ngày nào.
+ * Chủ tiệm hôm sau mới lấy tiền → cộng phần này vào "tiền chủ tiệm lấy".
+ *   tiền mặt sau chốt = đã thu sau chốt − chuyển khoản sau chốt, tối thiểu 0
+ *   (CK tới sau giờ chốt mà không có đơn thu thêm — vd trả cho đơn đã giao từ trước — không
+ *   rút tiền khỏi két, nên không được làm âm)
+ *   tiền chủ tiệm lấy = két đếm lúc chốt + tiền mặt sau chốt − tiền để lại đầu ngày
+ */
+async function withAfterClose(c: ClosingRow, settings: FeeSettings) {
+  const { to } = dayRangeVN(c.date);
+  const from = c.createdAt;
+  const [orders, transferAgg] =
+    from < to
+      ? await Promise.all([
+          prisma.order.findMany({
+            where: { paidAt: { gt: from, lt: to }, status: { not: 'CANCELLED' } },
+            select: { totalAmount: true, discountAmount: true, bookingFromConvert: { select: { id: true } } },
+          }),
+          prisma.bankTransaction.aggregate({
+            where: { shopId: c.shopId, direction: 'IN', transactionAt: { gt: from, lt: to } },
+            _sum: { amount: true },
+          }),
+        ])
+      : [[], { _sum: { amount: null } }];
+  const collected = orders.reduce(
+    (sum, o) => sum + calcGrandTotal({ ...o, fromBooking: !!o.bookingFromConvert }, settings),
+    0,
+  );
+  const transfers = Number(transferAgg._sum.amount ?? 0);
+  const cash = Math.max(0, collected - transfers);
+  return {
+    ...c,
+    afterClose: { orderCount: orders.length, collected, transfers, cash },
+    ownerTake: Number(c.countedCash) + cash - Number(c.openingCash),
+  };
+}
+
+async function feeSettings(shopId: string): Promise<FeeSettings> {
+  return prisma.shopSettings.findUnique({
+    where: { shopId },
+    select: { bookingShippingFee: true, freeShipThreshold: true },
+  });
+}
+
 export const cashClosingService = {
   /**
    * Số liệu hệ thống tự tính cho 1 ngày (giờ VN):
@@ -79,7 +127,7 @@ export const cashClosingService = {
       defaultExpenses: Number(settings?.defaultExpenses ?? 25000),
       /** Giờ đóng cửa "HH:mm" — app/web nhắc chốt két trước 10 phút */
       closeTime: settings?.closeTime ?? '21:30',
-      closing,
+      closing: closing ? await withAfterClose(closing, settings) : null,
     };
   },
 
@@ -140,11 +188,13 @@ export const cashClosingService = {
 
   /** Sổ chốt két theo tháng ("YYYY-MM"), mới nhất trước. */
   async list(month: string) {
-    const items = await prisma.cashClosing.findMany({
+    const rows = await prisma.cashClosing.findMany({
       where: { date: { startsWith: month } },
       orderBy: { date: 'desc' },
       include: closingInclude,
     });
+    const settings = await feeSettings(getCurrentShopId());
+    const items = await Promise.all(rows.map((c) => withAfterClose(c, settings)));
     const sum = (k: 'collected' | 'transfers' | 'expenses' | 'difference') =>
       items.reduce((s, i) => s + Number(i[k]), 0);
     return {
@@ -157,6 +207,10 @@ export const cashClosingService = {
         expenses: sum('expenses'),
         difference: sum('difference'),
         mismatchDays: items.filter((i) => Number(i.difference) !== 0).length,
+        /** Tiền mặt thu sau khi chốt (cộng cả tháng) */
+        afterCloseCash: items.reduce((s, i) => s + i.afterClose.cash, 0),
+        /** Tổng tiền chủ tiệm lấy = két đếm + thu sau chốt − tiền để lại két */
+        ownerTake: items.reduce((s, i) => s + i.ownerTake, 0),
       },
     };
   },
