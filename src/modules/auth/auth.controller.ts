@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { asyncHandler } from '../../helpers/utils/async-handler';
 import { authService } from './auth.service';
+import { posDeviceService } from './pos-device.service';
 import { HTTP_STATUS } from '../../helpers/constants/http';
 import { UnauthorizedError } from '../../helpers/utils/errors';
 
@@ -59,6 +60,39 @@ export const authController = {
       return;
     }
     await authService.updateFcmToken(req.user.sub, token);
+    res.json({ success: true });
+  }),
+
+  pairPosDevice: asyncHandler(async (req: Request, res: Response) => {
+    if (!req.user) throw new UnauthorizedError();
+    const data = await posDeviceService.pair(req.user.sub, req.body.name);
+    res.status(HTTP_STATUS.CREATED).json({ success: true, data });
+  }),
+
+  posDevices: asyncHandler(async (req: Request, res: Response) => {
+    if (!req.user) throw new UnauthorizedError();
+    const data = await posDeviceService.list(req.user.sub);
+    res.json({ success: true, data });
+  }),
+
+  revokePosDevice: asyncHandler(async (req: Request, res: Response) => {
+    if (!req.user) throw new UnauthorizedError();
+    await posDeviceService.revoke(req.user.sub, req.params.id);
+    res.json({ success: true });
+  }),
+
+  posShops: asyncHandler(async (req: Request, res: Response) => {
+    const data = await posDeviceService.shops(req.body);
+    res.json({ success: true, data });
+  }),
+
+  posLogin: asyncHandler(async (req: Request, res: Response) => {
+    const data = await posDeviceService.login(req.body);
+    res.json({ success: true, data });
+  }),
+
+  posUnpair: asyncHandler(async (req: Request, res: Response) => {
+    await posDeviceService.unpairSelf(req.body);
     res.json({ success: true });
   }),
 };

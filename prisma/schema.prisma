@@ -118,18 +118,19 @@ model User {
   shopId String
   shop   Shop   @relation(fields: [shopId], references: [id])
 
-  orders           Order[]           @relation("CreatedOrders")
-  assignedOrders   Order[]           @relation("AssignedOrders")
-  debtMarkedOrders Order[]           @relation("DebtMarkedOrders")
-  paidOrders       Order[]           @relation("PaidOrders")
-  scanHistories    ScanHistory[]
-  transactions     Transaction[]
-  inventoryLogs    InventoryLog[]
-  openedShifts     Shift[]           @relation("OpenedShifts")
-  attendances      ShiftAttendance[]
-  timeEntries      TimeEntry[]
-  cashClosings     CashClosing[]
-  orderAudits      OrderAudit[]
+  orders            Order[]           @relation("CreatedOrders")
+  assignedOrders    Order[]           @relation("AssignedOrders")
+  debtMarkedOrders  Order[]           @relation("DebtMarkedOrders")
+  paidOrders        Order[]           @relation("PaidOrders")
+  scanHistories     ScanHistory[]
+  transactions      Transaction[]
+  inventoryLogs     InventoryLog[]
+  openedShifts      Shift[]           @relation("OpenedShifts")
+  attendances       ShiftAttendance[]
+  timeEntries       TimeEntry[]
+  cashClosings      CashClosing[]
+  orderAudits       OrderAudit[]
+  posDevicesCreated PosDevice[]       @relation("PosDevicesCreated")
 
   // Email không còn unique toàn cục — 2 tiệm khác nhau được phép dùng trùng
   // email (mỗi tiệm là 1 khách hàng thương mại độc lập của bạn).
@@ -502,6 +503,22 @@ model OrderAudit {
 
   @@unique([orderId, date])
   @@index([shopId, date])
+}
+
+// Máy POS đã được ADMIN ghép: màn đăng nhập chỉ cần chọn cửa hàng (vào bằng tài
+// khoản nhân viên của tiệm đó). Các tiệm hiện ra = tiệm của ADMIN đã ghép + tiệm liên kết.
+// Không scope theo tiệm (cross-shop), luôn dùng prismaUnscoped.
+model PosDevice {
+  id          String    @id @default(uuid())
+  name        String
+  secretHash  String // sha256 của secret, máy giữ secret gốc
+  createdById String
+  createdBy   User      @relation("PosDevicesCreated", fields: [createdById], references: [id])
+  createdAt   DateTime  @default(now())
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+
+  @@index([createdById])
 }
 
 // Nhật ký đơn đã xoá: Order bị xoá cứng (kéo theo items/audit/scan), nên chụp

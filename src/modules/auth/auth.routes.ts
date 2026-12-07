@@ -5,6 +5,9 @@ import { authStaff, requireRole } from '../../middlewares/auth';
 import {
   linkShopSchema,
   loginSchema,
+  posCredentialSchema,
+  posLoginSchema,
+  posPairSchema,
   registerSchema,
   switchShopSchema,
 } from '../../helpers/validators/auth.schema';
@@ -29,6 +32,14 @@ router.get('/linked-shops', ...adminOnly, authController.linkedShops);
 router.post('/linked-shops', ...adminOnly, validate(linkShopSchema), authController.linkShop);
 router.delete('/linked-shops/:shopId', ...adminOnly, authController.unlinkShop);
 router.post('/switch-shop', ...adminOnly, validate(switchShopSchema), authController.switchShop);
+
+// Máy POS: ADMIN ghép máy 1 lần, sau đó màn đăng nhập chỉ cần chọn cửa hàng.
+router.post('/pos-devices', ...adminOnly, validate(posPairSchema), authController.pairPosDevice);
+router.get('/pos-devices', ...adminOnly, authController.posDevices);
+router.delete('/pos-devices/:id', ...adminOnly, authController.revokePosDevice);
+router.post('/pos/shops', validate(posCredentialSchema), authController.posShops);
+router.post('/pos/login', validate(posLoginSchema), authController.posLogin);
+router.post('/pos/unpair', validate(posCredentialSchema), authController.posUnpair);
 
 router.patch('/fcm-token', authStaff, authController.updateFcmToken);
 router.delete('/fcm-token', authStaff, authController.clearFcmToken);

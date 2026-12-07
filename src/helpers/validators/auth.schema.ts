@@ -30,6 +30,22 @@ export const switchShopSchema = z.object({
   body: z.object({ shopId: z.string().uuid() }),
 });
 
+const posCredential = {
+  deviceId: z.string().uuid(),
+  secret: z.string().length(64),
+};
+
+export const posPairSchema = z.object({
+  body: z.object({ name: z.string().trim().min(1).max(60) }),
+});
+
+export const posCredentialSchema = z.object({ body: z.object(posCredential) });
+
+export const posLoginSchema = z.object({
+  body: z.object({ ...posCredential, shopId: z.string().uuid() }),
+});
+
+export type PosCredentialInput = z.infer<typeof posCredentialSchema>['body'];
 export type LinkShopInput = z.infer<typeof linkShopSchema>['body'];
 export type LoginInput = z.infer<typeof loginSchema>['body'];
 export type RegisterInput = z.infer<typeof registerSchema>['body'];
